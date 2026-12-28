@@ -26,10 +26,16 @@ class BoardPainter extends CustomPainter {
 
   Color _getArrowColor(Arrow a) {
     if (theme.isMono) {
-      final val = (58 + a.l * 42).round();
-      return Color.fromRGBO(val, val, val, 1.0);
+      return theme.isDark ? const Color(0xFFFFFFFF) : const Color(0xFF111111);
     }
-    return theme.cols[a.ci % theme.cols.length];
+    // High contrast single-color or themed colors
+    if (theme.id == 'paper') {
+      return const Color(0xFF1C2430);
+    }
+    if (theme.id == 'neon') {
+      return theme.cols[a.ci % theme.cols.length];
+    }
+    return theme.fg;
   }
 
   List<Point2D> _sliceExt(Arrow a, double s) {
@@ -64,7 +70,7 @@ class BoardPainter extends CustomPainter {
 
     final k = cellSize;
 
-    // 1. Draw Grid Dots
+    // 1. Grid Background Dots
     final dotPaint = Paint()
       ..color = theme.dot
       ..style = PaintingStyle.fill;
@@ -75,50 +81,42 @@ class BoardPainter extends CustomPainter {
         if (game.mask[idx] && game.own[idx] < 0) {
           canvas.drawCircle(
             Offset((x + 0.5) * k, (y + 0.5) * k),
-            k * 0.05,
+            k * 0.04,
             dotPaint,
           );
         }
       }
     }
 
-    // 2. Draw Optional Grid Lines
+    // 2. Grid Lines (Optional)
     if (showGrid) {
       final linePaint = Paint()
-        ..color = theme.dot.withOpacity(0.5)
-        ..strokeWidth = 1.0
+        ..color = theme.dot.withOpacity(0.4)
+        ..strokeWidth = 0.8
         ..style = PaintingStyle.stroke;
 
       for (int x = 0; x <= game.width; x++) {
-        canvas.drawLine(
-          Offset(x * k, 0),
-          Offset(x * k, game.height * k),
-          linePaint,
-        );
+        canvas.drawLine(Offset(x * k, 0), Offset(x * k, game.height * k), linePaint);
       }
       for (int y = 0; y <= game.height; y++) {
-        canvas.drawLine(
-          Offset(0, y * k),
-          Offset(game.width * k, y * k),
-          linePaint,
-        );
+        canvas.drawLine(Offset(0, y * k), Offset(game.width * k, y * k), linePaint);
       }
     }
 
-    // 3. Draw Arrows
+    // 3. Draw Thin Long Arrows
     for (final a in game.arrows) {
       if (a.done) continue;
 
       if (a.animStartTime != null) {
         final t = math.max(0.0, now - a.animStartTime!);
-        final s = t * 10.0 + t * t * 70.0;
+        final s = t * 12.0 + t * t * 80.0;
         final exitRayLen = game.width + game.height;
         if (s >= exitRayLen + a.pts.length) {
           a.done = true;
           continue;
         }
         final pts = _sliceExt(a, s);
-        _drawSingleArrow(canvas, a, pts, _getArrowColor(a), Offset.zero, false, k);
+        _drawSingleThinArrow(canvas, a, pts, _getArrowColor(a), Offset.zero, false, k);
         continue;
       }
 
@@ -134,21 +132,22 @@ class BoardPainter extends CustomPainter {
       } else if (game.hintArrowId == a.id) {
         glow = true;
         if ((now * 4).floor() % 2 == 0) {
-          c = theme.fg;
+          c = theme.acc;
         }
       }
 
-      _drawSingleArrow(canvas, a, a.pts, c, off, glow, k);
+      _drawSingleThinArrow(canvas, a, a.pts, c, off, glow, k);
     }
 
-    // 4. Draw Particles
+    // 4. Draw Particle Explosions
     game.updateParticles(0.016);
     for (final p in game.particles) {
       if (p.life <= 0) continue;
       final pColor = theme.cols[p.colorIndex % theme.cols.length].withOpacity(p.life.clamp(0.0, 1.0));
       final pPaint = Paint()..color = pColor;
-      canvas.drawRect(
-        Rect.fromLTWH(p.x * k, p.y * k, p.size * k * 0.15, p.size * k * 0.15),
+      canvas.drawCircle(
+        Offset(p.x * k, p.y * k),
+        p.size * k * 0.08,
         pPaint,
       );
     }
@@ -156,7 +155,7 @@ class BoardPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _drawSingleArrow(
+  void _drawSingleThinArrow(
     Canvas canvas,
     Arrow a,
     List<Point2D> pts,
@@ -170,9 +169,10 @@ class BoardPainter extends CustomPainter {
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
 
+    // Thin crisp polyline stroke
     final linePaint = Paint()
       ..color = color
-      ..strokeWidth = k * 0.22
+      ..strokeWidth = k * 0.13
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
@@ -182,8 +182,8 @@ class BoardPainter extends CustomPainter {
       ..style = PaintingStyle.fill;
 
     if (glow) {
-      linePaint.maskFilter = MaskFilter.blur(BlurStyle.solid, k * 0.35);
-      fillPaint.maskFilter = MaskFilter.blur(BlurStyle.solid, k * 0.35);
+      linePaint.maskFilter = MaskFilter.blur(BlurStyle.solid, k * 0.3);
+      fillPaint.maskFilter = MaskFilter.blur(BlurStyle.solid, k * 0.3);
     }
 
     final path = Path();
@@ -194,26 +194,26 @@ class BoardPainter extends CustomPainter {
     }
     canvas.drawPath(path, linePaint);
 
-    // Arrowhead polygon
+    // Sharp Triangle Arrowhead Tip
     final h = Q.last;
     final d = a.d;
     final nx = -d.y.toDouble();
     final ny = d.x.toDouble();
-    final t = k * 0.22;
-    final w = k * 0.3;
+    final t = k * 0.16;
+    final w = k * 0.22;
 
     final headPath = Path();
     headPath.moveTo(
-      h.dx + d.x * (t + k * 0.18),
-      h.dy + d.y * (t + k * 0.18),
+      h.dx + d.x * (t + k * 0.14),
+      h.dy + d.y * (t + k * 0.14),
     );
     headPath.lineTo(
-      h.dx - d.x * k * 0.08 + nx * w,
-      h.dy - d.y * k * 0.08 + ny * w,
+      h.dx - d.x * k * 0.06 + nx * w,
+      h.dy - d.y * k * 0.06 + ny * w,
     );
     headPath.lineTo(
-      h.dx - d.x * k * 0.08 - nx * w,
-      h.dy - d.y * k * 0.08 - ny * w,
+      h.dx - d.x * k * 0.06 - nx * w,
+      h.dy - d.y * k * 0.06 - ny * w,
     );
     headPath.close();
 

@@ -1,7 +1,7 @@
-import 'dart:math' as math;
 import '../logic/mulberry32.dart';
 import '../models/arrow.dart';
 import '../models/board_config.dart';
+import '../models/board_shapes.dart';
 import '../models/point_2d.dart';
 import 'puzzle_solver.dart';
 
@@ -51,37 +51,18 @@ class LevelGenerator {
 
   static GeneratedBoard _tryGenerateSingle(int level, int seed) {
     final rng = Mulberry32(seed);
+
+    int width;
+    int height;
+    List<bool> mask;
+
+    // Use shape mask for levels
+    final shape = BoardShape.getForLevel(level);
+    width = shape.width;
+    height = shape.height;
+    mask = shape.getMask();
+
     final cfg = LevelConfig.forLevel(level);
-    final width = cfg.width;
-    final height = cfg.height;
-
-    final mask = List<bool>.filled(width * height, false);
-    final List<List<double>> blobs = [
-      [width / 2.0, height / 2.0, 0.38, 0.38]
-    ];
-    final extraBlobs = 2 + rng.nextInt(3);
-    for (int i = 0; i < extraBlobs; i++) {
-      blobs.add([
-        rng.nextDouble() * width,
-        rng.nextDouble() * height,
-        0.15 + rng.nextDouble() * 0.25,
-        0.12 + rng.nextDouble() * 0.22,
-      ]);
-    }
-
-    for (final b in blobs) {
-      final cx = b[0], cy = b[1], rx = b[2], ry = b[3];
-      for (int y = 0; y < height; y++) {
-        for (int x = 0; x < width; x++) {
-          final termX = (x - cx) / (rx * width);
-          final termY = (y - cy) / (ry * height);
-          if (termX * termX + termY * termY < 1.0) {
-            mask[y * width + x] = true;
-          }
-        }
-      }
-    }
-
     final own = List<int>.filled(width * height, -1);
     final List<Arrow> arrows = [];
 

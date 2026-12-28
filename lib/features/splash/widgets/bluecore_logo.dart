@@ -100,65 +100,27 @@ class _BluecoreLogoWidgetState extends State<BluecoreLogoWidget> with TickerProv
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: widget.size,
-                  height: widget.size,
+                  width: widget.size * 1.5,
+                  height: widget.size * 1.5,
                   decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const RadialGradient(
-                      colors: [
-                        Color(0xFF1E3A8A),
-                        Color(0xFF0B1026),
-                      ],
-                      radius: 0.85,
-                    ),
+                    borderRadius: BorderRadius.circular(24),
                     boxShadow: [
                       BoxShadow(
                         color: const Color(0xFF2563EB).withOpacity(0.45),
                         blurRadius: 36,
                         spreadRadius: 3,
                       ),
-                      BoxShadow(
-                        color: const Color(0xFFFFD700).withOpacity(0.25),
-                        blurRadius: 24,
-                        spreadRadius: 1,
-                      ),
                     ],
                   ),
-                  child: CustomPaint(
-                    size: Size(widget.size, widget.size),
-                    painter: _LionLogoPainter(),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                ShaderMask(
-                  shaderCallback: (bounds) => const LinearGradient(
-                    colors: [
-                      Color(0xFF3B82F6),
-                      Color(0xFF60A5FA),
-                      Color(0xFFFFD700),
-                      Color(0xFFF59E0B),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ).createShader(bounds),
-                  child: const Text(
-                    'BLUECORE',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 36,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 2.0,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'TECHNOLOGIES',
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.95),
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 4.0,
+                  child: Image.asset(
+                    'images/bluecore tech.png',
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return CustomPaint(
+                        size: Size(widget.size, widget.size),
+                        painter: _LionLogoPainter(),
+                      );
+                    },
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -195,7 +157,6 @@ class _LionLogoPainter extends CustomPainter {
     final h = size.height;
     final center = Offset(w / 2, h / 2);
 
-    // Outer Glowing Ring
     final ringPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = w * 0.035
@@ -205,7 +166,6 @@ class _LionLogoPainter extends CustomPainter {
 
     canvas.drawCircle(center, w * 0.44, ringPaint);
 
-    // Lion Mane Flares (Blue & Gold Metallic Strands)
     final blueManePaint = Paint()
       ..color = const Color(0xFF2563EB)
       ..style = PaintingStyle.fill;
@@ -214,7 +174,6 @@ class _LionLogoPainter extends CustomPainter {
       ..color = const Color(0xFFFFD700)
       ..style = PaintingStyle.fill;
 
-    // Draw stylized lion mane spikes
     for (int i = 0; i < 7; i++) {
       final angle = -math.pi / 2 + (i - 3) * 0.35;
       final path = Path();
@@ -238,7 +197,6 @@ class _LionLogoPainter extends CustomPainter {
       canvas.drawPath(path, i % 2 == 0 ? blueManePaint : goldManePaint);
     }
 
-    // Lion Profile Face
     final facePaint = Paint()
       ..shader = const LinearGradient(
         colors: [Color(0xFFFFD700), Color(0xFFF59E0B), Color(0xFF2563EB)],
@@ -249,15 +207,14 @@ class _LionLogoPainter extends CustomPainter {
 
     final facePath = Path();
     facePath.moveTo(w * 0.45, h * 0.30);
-    facePath.quadraticBezierTo(w * 0.65, h * 0.35, w * 0.72, h * 0.48); // Forehead to Nose
-    facePath.lineTo(w * 0.62, h * 0.55); // Snout
-    facePath.quadraticBezierTo(w * 0.58, h * 0.62, w * 0.48, h * 0.68); // Chin
-    facePath.quadraticBezierTo(w * 0.38, h * 0.52, w * 0.45, h * 0.30); // Jaw to Crown
+    facePath.quadraticBezierTo(w * 0.65, h * 0.35, w * 0.72, h * 0.48);
+    facePath.lineTo(w * 0.62, h * 0.55);
+    facePath.quadraticBezierTo(w * 0.58, h * 0.62, w * 0.48, h * 0.68);
+    facePath.quadraticBezierTo(w * 0.38, h * 0.52, w * 0.45, h * 0.30);
     facePath.close();
 
     canvas.drawPath(facePath, facePaint);
 
-    // Lion Crown Ear
     final earPaint = Paint()
       ..color = const Color(0xFF1D4ED8)
       ..style = PaintingStyle.fill;

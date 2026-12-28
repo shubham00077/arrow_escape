@@ -298,6 +298,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       if (mounted) {
         AdsService().showInterstitialAd(
           level: game.curLevel,
+          context: context,
           onDismissed: () {
             if (mounted) {
               showDialog(
@@ -349,13 +350,16 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   void _undo() {
     if (game.isOver || game.undoStack.isEmpty) return;
     if (game.undos <= 0 && game.modeConfig.type != GameModeType.zen) {
-      AdsService().showRewardedAd(onCompleted: (granted) {
-        if (granted && mounted) {
-          setState(() {
-            game.undos += 2;
-          });
-        }
-      });
+      AdsService().showRewardedAd(
+        context: context,
+        onCompleted: (granted) {
+          if (granted && mounted) {
+            setState(() {
+              game.undos += 2;
+            });
+          }
+        },
+      );
       return;
     }
     final snap = game.undoStack.removeLast();
@@ -384,13 +388,16 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   void _useHint() {
     if (game.isOver) return;
     if (game.hints <= 0 && game.modeConfig.type != GameModeType.zen) {
-      AdsService().showRewardedAd(onCompleted: (granted) {
-        if (granted && mounted) {
-          setState(() {
-            game.hints += 2;
-          });
-        }
-      });
+      AdsService().showRewardedAd(
+        context: context,
+        onCompleted: (granted) {
+          if (granted && mounted) {
+            setState(() {
+              game.hints += 2;
+            });
+          }
+        },
+      );
       return;
     }
     final hintId = game.getSolverHintArrowId();

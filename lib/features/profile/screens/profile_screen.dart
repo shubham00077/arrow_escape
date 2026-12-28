@@ -72,12 +72,16 @@ class ProfileScreen extends StatelessWidget {
                               height: 64,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                gradient: LinearGradient(colors: [theme.acc, theme.acc2]),
+                                border: Border.all(color: theme.acc, width: 2),
                               ),
-                              child: Icon(
-                                Icons.person_rounded,
-                                size: 36,
-                                color: theme.onAcc,
+                              child: ClipOval(
+                                child: Image.asset(
+                                  'images/Profile Shubham.jpg',
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (context, error, stackTrace) {
+                                    return Icon(Icons.person_rounded, size: 36, color: theme.acc);
+                                  },
+                                ),
                               ),
                             ),
                             const SizedBox(width: 16),
@@ -86,7 +90,7 @@ class ProfileScreen extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Puzzle Master',
+                                    'Shubham',
                                     style: TextStyle(
                                       color: theme.fg,
                                       fontSize: 20,
