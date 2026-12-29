@@ -14,15 +14,34 @@ import 'services/notification_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await GameStorage().init();
-  await AdsService().init();
-  await NotificationService().init();
 
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
-  ]);
+  try {
+    await GameStorage().init();
+  } catch (e) {
+    debugPrint('GameStorage init error: $e');
+  }
+
+  try {
+    await AdsService().init();
+  } catch (e) {
+    debugPrint('AdsService init error: $e');
+  }
+
+  try {
+    await NotificationService().init();
+  } catch (e) {
+    debugPrint('NotificationService init error: $e');
+  }
+
+  try {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    await SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]);
+  } catch (e) {
+    debugPrint('SystemChrome init error: $e');
+  }
 
   runApp(const ArrowPuzzleApp());
 }
