@@ -6,6 +6,11 @@
 -keep class io.flutter.embedding.** { *; }
 -keep class io.flutter.plugins.** { *; }
 
+# Ignore optional Play Core split install classes referenced by Flutter Engine
+-dontwarn com.google.android.play.core.splitcompat.**
+-dontwarn com.google.android.play.core.splitinstall.**
+-dontwarn com.google.android.play.core.tasks.**
+
 # Google Mobile Ads ProGuard Rules
 -keep class com.google.android.gms.ads.** { *; }
 -keep class com.google.ads.** { *; }
