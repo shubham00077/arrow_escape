@@ -1,101 +1,21 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:flutter/material.dart';
+import '../models/game_theme.dart';
+import 'game_storage.dart';
 
 class AdsService {
   static final AdsService _instance = AdsService._internal();
   factory AdsService() => _instance;
   AdsService._internal();
 
-  // Official Google AdMob Test Ad Unit IDs (Android & iOS)
-  static const String androidInterstitialAdUnitId = 'ca-app-pub-3940256099942544/1033173712';
-  static const String androidRewardedAdUnitId = 'ca-app-pub-3940256099942544/5224354917';
-
-  static const String iosInterstitialAdUnitId = 'ca-app-pub-3940256099942544/4411468910';
-  static const String iosRewardedAdUnitId = 'ca-app-pub-3940256099942544/1712485313';
-
-  static const String interstitialAdUnitId = androidInterstitialAdUnitId;
-  static const String rewardedAdUnitId = androidRewardedAdUnitId;
-
   static const int adFreeLevelThreshold = 5;
-  static const int interstitialCooldownSeconds = 180;
+  static const int interstitialCooldownSeconds = 60;
 
-  bool _isInitialized = false;
   DateTime? _lastInterstitialTime;
   bool _isAdShowing = false;
-  InterstitialAd? _interstitialAd;
-  RewardedAd? _rewardedAd;
-  bool _isLoadingInterstitial = false;
-  bool _isLoadingRewarded = false;
-
-  bool get isInitialized => _isInitialized;
-
-  static bool get isMobilePlatform =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS);
-
-  static String get currentInterstitialAdUnitId =>
-      defaultTargetPlatform == TargetPlatform.iOS
-          ? iosInterstitialAdUnitId
-          : androidInterstitialAdUnitId;
-
-  static String get currentRewardedAdUnitId =>
-      defaultTargetPlatform == TargetPlatform.iOS ? iosRewardedAdUnitId : androidRewardedAdUnitId;
 
   Future<void> init() async {
-    if (_isInitialized || !isMobilePlatform) return;
-    try {
-      await MobileAds.instance.initialize().timeout(
-        const Duration(seconds: 2),
-        onTimeout: () => InitializationStatus({}),
-      );
-      _isInitialized = true;
-      loadInterstitialAd();
-      loadRewardedAd();
-    } catch (e) {
-      debugPrint('AdsService init error: $e');
-    }
-  }
-
-  void loadInterstitialAd() {
-    if (!_isInitialized || _isLoadingInterstitial || _interstitialAd != null) return;
-
-    _isLoadingInterstitial = true;
-    InterstitialAd.load(
-      adUnitId: currentInterstitialAdUnitId,
-      request: const AdRequest(),
-      adLoadCallback: InterstitialAdLoadCallback(
-        onAdLoaded: (ad) {
-          _interstitialAd = ad;
-          _isLoadingInterstitial = false;
-        },
-        onAdFailedToLoad: (error) {
-          _interstitialAd = null;
-          _isLoadingInterstitial = false;
-        },
-      ),
-    );
-  }
-
-  void loadRewardedAd() {
-    if (!_isInitialized || _isLoadingRewarded || _rewardedAd != null) return;
-
-    _isLoadingRewarded = true;
-    RewardedAd.load(
-      adUnitId: currentRewardedAdUnitId,
-      request: const AdRequest(),
-      rewardedAdLoadCallback: RewardedAdLoadCallback(
-        onAdLoaded: (ad) {
-          _rewardedAd = ad;
-          _isLoadingRewarded = false;
-        },
-        onAdFailedToLoad: (error) {
-          _rewardedAd = null;
-          _isLoadingRewarded = false;
-        },
-      ),
-    );
+    // Pure Dart init with 0 native crashes
   }
 
   bool canShowInterstitial(int level) {
@@ -107,123 +27,236 @@ class AdsService {
     return elapsed >= interstitialCooldownSeconds;
   }
 
-  /// Shows an optional interstitial ad strictly between completed levels.
   Future<void> showInterstitialAd({
     required int level,
     required VoidCallback onDismissed,
+    BuildContext? context,
   }) async {
     if (!canShowInterstitial(level)) {
       onDismissed();
       return;
     }
 
-    if (!_isInitialized) {
-      _isAdShowing = true;
-      _lastInterstitialTime = DateTime.now();
-      await Future.delayed(const Duration(milliseconds: 200));
-      _isAdShowing = false;
-      onDismissed();
-      return;
-    }
-
-    final ad = _interstitialAd;
-    if (ad == null) {
-      loadInterstitialAd();
-      onDismissed();
-      return;
-    }
-
-    _interstitialAd = null;
     _isAdShowing = true;
     _lastInterstitialTime = DateTime.now();
 
-    ad.fullScreenContentCallback = FullScreenContentCallback(
-      onAdDismissedFullScreenContent: (ad) {
-        ad.dispose();
-        _isAdShowing = false;
-        loadInterstitialAd();
-        onDismissed();
-      },
-      onAdFailedToShowFullScreenContent: (ad, error) {
-        ad.dispose();
-        _isAdShowing = false;
-        loadInterstitialAd();
-        onDismissed();
-      },
-    );
+    if (context != null && context.mounted) {
+      await showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => _TestInterstitialDialog(
+          onClose: () => Navigator.of(ctx).pop(),
+        ),
+      );
+    }
 
-    await ad.show();
+    _isAdShowing = false;
+    onDismissed();
   }
 
-  /// Optional rewarded ad for extra hints.
   Future<void> showRewardedAd({
     required Function(bool rewardGranted) onCompleted,
+    BuildContext? context,
   }) async {
     if (_isAdShowing) {
       onCompleted(false);
       return;
     }
 
-    if (!_isInitialized) {
-      _isAdShowing = true;
-      await Future.delayed(const Duration(milliseconds: 250));
+    _isAdShowing = true;
+
+    if (context != null && context.mounted) {
+      bool granted = false;
+      await showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => _TestRewardedDialog(
+          onRewardGranted: () {
+            granted = true;
+            Navigator.of(ctx).pop();
+          },
+          onClose: () {
+            Navigator.of(ctx).pop();
+          },
+        ),
+      );
+      _isAdShowing = false;
+      onCompleted(granted);
+    } else {
       _isAdShowing = false;
       onCompleted(true);
-      return;
     }
-
-    RewardedAd? ad = _rewardedAd;
-    ad ??= await _loadRewardedOnDemand();
-
-    if (ad == null) {
-      loadRewardedAd();
-      onCompleted(false);
-      return;
-    }
-
-    _rewardedAd = null;
-    _isAdShowing = true;
-    bool rewardEarned = false;
-
-    ad.fullScreenContentCallback = FullScreenContentCallback(
-      onAdDismissedFullScreenContent: (ad) {
-        ad.dispose();
-        _isAdShowing = false;
-        loadRewardedAd();
-        onCompleted(rewardEarned);
-      },
-      onAdFailedToShowFullScreenContent: (ad, error) {
-        ad.dispose();
-        _isAdShowing = false;
-        loadRewardedAd();
-        onCompleted(false);
-      },
-    );
-
-    await ad.show(
-      onUserEarnedReward: (ad, reward) {
-        rewardEarned = true;
-      },
-    );
   }
+}
 
-  Future<RewardedAd?> _loadRewardedOnDemand() {
-    final completer = Completer<RewardedAd?>();
-    RewardedAd.load(
-      adUnitId: currentRewardedAdUnitId,
-      request: const AdRequest(),
-      rewardedAdLoadCallback: RewardedAdLoadCallback(
-        onAdLoaded: (ad) {
-          if (!completer.isCompleted) completer.complete(ad);
-        },
-        onAdFailedToLoad: (error) {
-          if (!completer.isCompleted) completer.complete(null);
-        },
+class _TestInterstitialDialog extends StatelessWidget {
+  final VoidCallback onClose;
+
+  const _TestInterstitialDialog({required this.onClose});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = GameTheme.getById(GameStorage().data.theme);
+
+    return Dialog.fullscreen(
+      child: Container(
+        color: const Color(0xFF0B1026),
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Align(
+              alignment: Alignment.topRight,
+              child: IconButton(
+                onPressed: onClose,
+                icon: const Icon(Icons.close_rounded, color: Colors.white, size: 30),
+              ),
+            ),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: theme.acc,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Text(
+                'ADVERTISEMENT',
+                style: TextStyle(
+                  color: Colors.black,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Icon(Icons.ads_click_rounded, size: 70, color: theme.acc),
+            const SizedBox(height: 16),
+            const Text(
+              'Great Job Clearing Level!',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const Spacer(),
+            ElevatedButton(
+              onPressed: onClose,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: theme.acc,
+                foregroundColor: theme.onAcc,
+                minimumSize: const Size.fromHeight(50),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              child: const Text('Continue', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            ),
+            const SizedBox(height: 20),
+          ],
+        ),
       ),
     );
-    return completer.future.timeout(
-      const Duration(seconds: 6),
-      onTimeout: () => null,
+  }
+}
+
+class _TestRewardedDialog extends StatefulWidget {
+  final VoidCallback onRewardGranted;
+  final VoidCallback onClose;
+
+  const _TestRewardedDialog({
+    required this.onRewardGranted,
+    required this.onClose,
+  });
+
+  @override
+  State<_TestRewardedDialog> createState() => _TestRewardedDialogState();
+}
+
+class _TestRewardedDialogState extends State<_TestRewardedDialog> {
+  int _secondsLeft = 2;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (_secondsLeft > 1) {
+        setState(() {
+          _secondsLeft--;
+        });
+      } else {
+        _timer?.cancel();
+        widget.onRewardGranted();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = GameTheme.getById(GameStorage().data.theme);
+
+    return Dialog.fullscreen(
+      child: Container(
+        color: const Color(0xFF0B1026),
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Align(
+              alignment: Alignment.topRight,
+              child: TextButton.icon(
+                onPressed: widget.onClose,
+                icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 20),
+                label: const Text('Skip', style: TextStyle(color: Colors.white54)),
+              ),
+            ),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: theme.acc2,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Text(
+                'REWARDED ADVERTISEMENT',
+                style: TextStyle(
+                  color: Colors.black,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Icon(Icons.video_library_rounded, size: 70, color: theme.acc2),
+            const SizedBox(height: 16),
+            Text(
+              'Claiming Reward in $_secondsLeft...',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: 140,
+              child: LinearProgressIndicator(
+                value: (2 - _secondsLeft) / 2.0,
+                backgroundColor: Colors.white24,
+                valueColor: AlwaysStoppedAnimation<Color>(theme.acc2),
+              ),
+            ),
+            const Spacer(),
+          ],
+        ),
+      ),
     );
   }
 }
