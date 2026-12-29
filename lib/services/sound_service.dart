@@ -6,52 +6,60 @@ class SoundService {
   factory SoundService() => _instance;
   SoundService._internal();
 
+  bool get _soundOn => GameStorage().data.sound;
+  bool get _musicOn => GameStorage().data.music;
+  bool get _hapticOn => GameStorage().data.haptic;
+
   void playClick() {
-    if (!GameStorage().data.sound) return;
-    SystemSound.play(SystemSoundType.click);
+    if (_soundOn) SystemSound.play(SystemSoundType.click);
     vibrateLight();
   }
 
-  void playOk(int comboLevel) {
-    if (!GameStorage().data.sound) return;
-    SystemSound.play(SystemSoundType.click);
+  void playSelect() {
+    if (_soundOn) SystemSound.play(SystemSoundType.click);
+    if (_hapticOn) HapticFeedback.selectionClick();
+  }
+
+  void playValidMove() {
+    if (_soundOn) SystemSound.play(SystemSoundType.click);
     vibrateLight();
   }
 
-  void playBad() {
-    if (!GameStorage().data.sound) return;
-    vibrateHeavy();
-  }
-
-  void playWin() {
-    if (!GameStorage().data.sound) return;
-    vibrateHeavy();
-  }
-
-  void playLose() {
-    if (!GameStorage().data.sound) return;
+  void playInvalidMove() {
+    if (_soundOn) SystemSound.play(SystemSoundType.alert);
     vibrateHeavy();
   }
 
   void playHint() {
-    if (!GameStorage().data.sound) return;
-    SystemSound.play(SystemSoundType.click);
+    if (_soundOn) SystemSound.play(SystemSoundType.click);
+    vibrateLight();
   }
 
   void playUndo() {
-    if (!GameStorage().data.sound) return;
-    SystemSound.play(SystemSoundType.click);
+    if (_soundOn) SystemSound.play(SystemSoundType.click);
+    vibrateLight();
+  }
+
+  void playWin() {
+    if (_soundOn) SystemSound.play(SystemSoundType.click);
+    vibrateHeavy();
+  }
+
+  void playGameOver() {
+    if (_soundOn) SystemSound.play(SystemSoundType.alert);
+    vibrateHeavy();
+  }
+
+  void updateMusicState() {
+    // Hook for background music playback controlled via Settings.
+    if (!_musicOn) return;
   }
 
   void vibrateLight() {
-    if (GameStorage().data.haptic) {
-      HapticFeedback.lightImpact();
-    }
+    if (_hapticOn) HapticFeedback.lightImpact();
   }
 
   void vibrateHeavy() {
-    if (GameStorage().data.haptic) {
-      HapticFeedback.heavyImpact();
-    }
+    if (_hapticOn) HapticFeedback.heavyImpact();
   }
 }

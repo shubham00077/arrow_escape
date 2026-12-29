@@ -1,34 +1,79 @@
-import 'dart:math' as math;
+enum LevelDifficulty {
+  easy,
+  medium,
+  hard,
+}
 
 class LevelConfig {
-  final int width;
-  final int height;
   final int maxLen;
+  final int minLen;
+  final double shapeScale;
+  final LevelDifficulty difficulty;
+  final int? maxMoves;
 
-  const LevelConfig(this.width, this.height, this.maxLen);
+  const LevelConfig({
+    required this.minLen,
+    required this.maxLen,
+    required this.shapeScale,
+    required this.difficulty,
+    this.maxMoves,
+  });
 
-  static LevelConfig forLevel(int level) {
-    if (level <= 1) return const LevelConfig(5, 6, 2);
-    if (level <= 10) return const LevelConfig(6, 7, 2);
-    if (level <= 50) return const LevelConfig(6, 8, 3);
-    if (level <= 100) return const LevelConfig(7, 9, 3);
-    if (level <= 250) return const LevelConfig(8, 10, 4);
-    if (level <= 500) return const LevelConfig(10, 12, 5);
-    if (level <= 1000) return const LevelConfig(12, 14, 6);
-    final w = math.min(14 + ((level / 500).floor()), 38);
-    final h = math.min(16 + ((level / 400).floor()), 56);
-    final maxLen = math.min(6 + ((level / 300).floor()), 30);
-    return LevelConfig(w, h, maxLen);
+  static LevelDifficulty difficultyForLevel(int level) {
+    if (level <= 50) return LevelDifficulty.easy;
+    if (level <= 100) return LevelDifficulty.medium;
+    return LevelDifficulty.hard;
   }
 
   static String getDifficultyTierName(int level) {
-    if (level <= 10) return 'Tutorial';
-    if (level <= 50) return 'Easy';
-    if (level <= 100) return 'Normal';
-    if (level <= 250) return 'Medium';
-    if (level <= 500) return 'Hard';
-    if (level <= 1000) return 'Expert';
-    if (level <= 5000) return 'Master';
-    return 'Endless';
+    switch (difficultyForLevel(level)) {
+      case LevelDifficulty.easy:
+        return 'Easy';
+      case LevelDifficulty.medium:
+        return 'Medium';
+      case LevelDifficulty.hard:
+        return 'Hard';
+    }
+  }
+
+  static LevelConfig forLevel(int level) {
+    final diff = difficultyForLevel(level);
+    // Every level is dense and challenging, scaling up infinitely!
+    if (level <= 20) {
+      return LevelConfig(
+        minLen: 3,
+        maxLen: 10,
+        shapeScale: 1.0,
+        difficulty: diff,
+      );
+    }
+    if (level <= 50) {
+      return LevelConfig(
+        minLen: 4,
+        maxLen: 14,
+        shapeScale: 1.05,
+        difficulty: diff,
+      );
+    }
+    if (level <= 100) {
+      final isChallenge = level % 5 == 0;
+      return LevelConfig(
+        minLen: 4,
+        maxLen: 18,
+        shapeScale: 1.18,
+        difficulty: diff,
+        maxMoves: isChallenge ? 0 : null,
+      );
+    }
+    // Unlimited Hard levels (101 -> infinity)
+    final isChallenge = level % 5 == 0;
+    final extraScale = ((level - 100) / 100.0).clamp(0.0, 0.35);
+    return LevelConfig(
+      minLen: 5,
+      maxLen: 22,
+      shapeScale: 1.25 + extraScale,
+      difficulty: diff,
+      maxMoves: isChallenge ? 0 : null,
+    );
   }
 }

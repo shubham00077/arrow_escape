@@ -1,9 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../../../core/constants/app_constants.dart';
-import '../../../models/game_theme.dart';
-import '../../../services/game_storage.dart';
-import '../widgets/arrow_app_icon.dart';
+import '../../../core/theme/app_theme.dart';
 import '../widgets/bluecore_logo.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -15,8 +12,9 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
-  int _currentScreenStage = 0; // 0 = Powered By Bluecore, 1 = Game Splash Screen
+class _SplashScreenState extends State<SplashScreen>
+    with SingleTickerProviderStateMixin {
+  int _stage = 0; // 0: Powered By BlueCore Technologies, 1: Uploaded Splash Screen
   late AnimationController _fadeController;
   Timer? _stageTimer;
 
@@ -25,28 +23,22 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     super.initState();
     _fadeController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 600),
+      duration: const Duration(milliseconds: 450),
     )..forward();
 
-    // Stage 0: Powered By Screen (1.8 seconds)
-    _stageTimer = Timer(const Duration(milliseconds: 1800), () {
-      if (mounted) {
-        _fadeController.reverse().then((_) {
-          if (mounted) {
-            setState(() {
-              _currentScreenStage = 1;
-            });
-            _fadeController.forward();
+    // Screen 1 -> Screen 2
+    _stageTimer = Timer(const Duration(milliseconds: 1300), () {
+      if (!mounted) return;
+      _fadeController.reverse().then((_) {
+        if (!mounted) return;
+        setState(() => _stage = 1);
+        _fadeController.forward();
 
-            // Stage 1: Game Splash Screen (2.2 seconds) -> Finish to Home
-            _stageTimer = Timer(const Duration(milliseconds: 2200), () {
-              if (mounted) {
-                widget.onSplashFinished();
-              }
-            });
-          }
+        // Screen 2 -> Home Screen
+        _stageTimer = Timer(const Duration(milliseconds: 1800), () {
+          if (mounted) widget.onSplashFinished();
         });
-      }
+      });
     });
   }
 
@@ -59,82 +51,37 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    final theme = GameTheme.getById(GameStorage().data.theme);
-
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [theme.bg1, theme.bg2],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: FadeTransition(
-              opacity: _fadeController,
-              child: _currentScreenStage == 0
-                  ? const BluecoreLogoWidget()
-                  : _buildGameSplashScreen(theme),
+      backgroundColor: AppColors.deepNavy,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFF060E38), AppColors.deepNavy, Color(0xFF0B195C)],
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+              ),
             ),
           ),
-        ),
+          FadeTransition(
+            opacity: _fadeController,
+            child: _stage == 0
+                ? const SafeArea(child: Center(child: BluecoreLogoWidget()))
+                : Image.asset(
+                    'images/splash_screen.jpg',
+                    key: const ValueKey('splash_artwork'),
+                    fit: BoxFit.cover,
+                    width: double.infinity,
+                    height: double.infinity,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const SafeArea(child: Center(child: BluecoreLogoWidget()));
+                    },
+                  ),
+          ),
+        ],
       ),
-    );
-  }
-
-  Widget _buildGameSplashScreen(GameTheme theme) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        const ArrowAppIconWidget(size: 130),
-        const SizedBox(height: 28),
-        Text(
-          AppConstants.appName,
-          style: TextStyle(
-            color: theme.fg,
-            fontSize: 38,
-            fontWeight: FontWeight.w900,
-            letterSpacing: -1.2,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'TAP · ESCAPE · RELAX',
-          style: TextStyle(
-            color: theme.fg.withOpacity(0.65),
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 4.0,
-          ),
-        ),
-        const SizedBox(height: 48),
-        SizedBox(
-          width: 170,
-          child: Column(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: LinearProgressIndicator(
-                  backgroundColor: theme.mut,
-                  valueColor: AlwaysStoppedAnimation<Color>(theme.acc),
-                  minHeight: 6,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Loading Essential Assets...',
-                style: TextStyle(
-                  color: theme.dim,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }

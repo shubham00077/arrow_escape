@@ -1,19 +1,14 @@
 class AppConstants {
-  static const String appName = 'ARROW ESCAPE';
-  static const String saveFileName = 'arrow_puzzle_save.json';
+  static const String appName = 'Arrow Puzzle';
+  static const String tagline = 'Think • Move • Solve';
+  static const String companyName = 'BlueCore Technologies';
+  static const String companyTagline = 'INNOVATION. CREATIVITY. TECHNOLOGY.';
+  static const String appVersion = '1.0.0';
+  static const String contactEmail = 'shubhamjan297@gmail.com';
+  static const String copyrightText = '© 2026 BlueCore Technologies. All rights reserved.';
 
-  static const List<String> difficultyTiers = [
-    'Easy',
-    'Medium',
-    'Hard',
-    'Expert',
-    'Insane',
-  ];
-
-  static const Map<int, String> tutorialTips = {
-    1: 'Tap an arrow that has free space ahead',
-    2: 'Careful: blocked arrows cost a heart',
-    3: 'Stuck? Tap the lightbulb for a hint',
-    6: 'Drag to pan, pinch to zoom',
-  };
+  static const int easyMaxLevel = 50;
+  static const int mediumMaxLevel = 100;
+  static const int totalInitialLevels = 150;
+  static const int initialHints = 3;
 }

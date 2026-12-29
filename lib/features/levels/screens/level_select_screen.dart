@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
-import '../../gameplay/models/board_config.dart';
-import '../../../models/game_theme.dart';
+import '../../../core/constants/app_constants.dart';
+import '../../../core/localization/app_strings.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../services/game_storage.dart';
 import '../../../services/sound_service.dart';
-import '../../../shared/widgets/banner_ad_widget.dart';
+import '../../gameplay/models/board_config.dart';
+import '../../gameplay/models/board_shapes.dart';
 
-class LevelSelectScreen extends StatelessWidget {
+class LevelSelectScreen extends StatefulWidget {
   final Function(int level) onSelectLevel;
   final VoidCallback onGoBack;
 
@@ -16,153 +18,253 @@ class LevelSelectScreen extends StatelessWidget {
   });
 
   @override
+  State<LevelSelectScreen> createState() => _LevelSelectScreenState();
+}
+
+class _LevelSelectScreenState extends State<LevelSelectScreen> {
+  late LevelDifficulty _selectedDifficulty;
+
+  @override
+  void initState() {
+    super.initState();
+    final unlocked = GameStorage().data.unlockedLevel;
+    _selectedDifficulty = LevelConfig.difficultyForLevel(unlocked);
+  }
+
+  List<int> _levelsForDifficulty(LevelDifficulty diff) {
+    switch (diff) {
+      case LevelDifficulty.easy:
+        return List.generate(50, (i) => i + 1); // 1 - 50
+      case LevelDifficulty.medium:
+        return List.generate(50, (i) => i + 51); // 51 - 100
+      case LevelDifficulty.hard:
+        // Unlimited levels: always extends ahead of unlockedLevel
+        final unlocked = GameStorage().data.unlockedLevel;
+        final hardCount = unlocked >= AppConstants.totalInitialLevels
+            ? (unlocked - 100) + 30
+            : 50; // 101 - 150+ (Unlimited)
+        return List.generate(hardCount, (i) => i + 101);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final storage = GameStorage();
-    final theme = GameTheme.getById(storage.data.theme);
-    final unlockedLvl = storage.data.level;
-    final totalLevelsCount = unlockedLvl > 88 ? unlockedLvl + 12 : 100;
+    final data = GameStorage().data;
+    final palette = AppPalette.of(data.darkMode);
+    final s = AppStrings(data.language);
+    final unlockedLevel = data.unlockedLevel;
+    final levels = _levelsForDifficulty(_selectedDifficulty);
 
     return Scaffold(
-      body: Container(
-        color: theme.bg1,
-        child: SafeArea(
-          child: Column(
-            children: [
-              // Top Bar
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    IconButton(
-                      onPressed: onGoBack,
-                      icon: Icon(Icons.arrow_back_ios_new_rounded, color: theme.fg),
-                      style: IconButton.styleFrom(
-                        backgroundColor: theme.card,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(color: theme.line),
-                        ),
-                      ),
-                    ),
-                    Text(
-                      'Select Level',
-                      style: TextStyle(
-                        color: theme.fg,
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      backgroundColor: palette.scaffoldBg,
+      appBar: AppBar(
+        backgroundColor: AppColors.primaryPurple,
+        foregroundColor: Colors.white,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () {
+            SoundService().playClick();
+            widget.onGoBack();
+          },
+        ),
+        title: Text(
+          s.selectLevel,
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20),
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.star_rounded, color: AppColors.yellowArrow, size: 22),
+                const SizedBox(width: 4),
+                Text(
+                  '${data.totalStars}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          // Difficulty Tabs: Easy, Medium, Hard (Unlimited)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: palette.surface,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: palette.border),
+              ),
+              child: Row(
+                children: [
+                  _buildDiffTab(LevelDifficulty.easy, s.easy, palette),
+                  _buildDiffTab(LevelDifficulty.medium, s.medium, palette),
+                  _buildDiffTab(LevelDifficulty.hard, '${s.hard} ∞', palette),
+                ],
+              ),
+            ),
+          ),
+          // 3-Column Level Grid
+          Expanded(
+            child: GridView.builder(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                crossAxisSpacing: 14,
+                mainAxisSpacing: 14,
+                childAspectRatio: 0.90,
+              ),
+              itemCount: levels.length,
+              itemBuilder: (context, index) {
+                final lvl = levels[index];
+                final isUnlocked = lvl <= unlockedLevel;
+                final isCurrent = lvl == unlockedLevel;
+                final earnedStars = data.levelStars[lvl] ?? 0;
+                final shape = BoardShape.getForLevel(lvl);
+                final shapeLabel = s.isHindi ? shape.hindiName : shape.name;
+
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: isUnlocked
+                        ? () {
+                            SoundService().playClick();
+                            widget.onSelectLevel(lvl);
+                          }
+                        : null,
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
                       decoration: BoxDecoration(
-                        color: theme.card,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: theme.line),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.star_rounded, size: 18, color: theme.acc2),
-                          const SizedBox(width: 4),
-                          Text(
-                            '${storage.data.stars}',
-                            style: TextStyle(
-                              color: theme.fg,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                            ),
+                        gradient: isCurrent
+                            ? const LinearGradient(
+                                colors: [AppColors.primaryPurple, AppColors.secondaryPurple],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              )
+                            : null,
+                        color: isCurrent
+                            ? null
+                            : (isUnlocked ? palette.surface : palette.lockedBg),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: isCurrent ? AppColors.primaryPurple : palette.border,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: isCurrent
+                                ? AppColors.primaryPurple.withValues(alpha: 0.30)
+                                : Colors.black.withValues(alpha: palette.isDark ? 0.2 : 0.05),
+                            blurRadius: isCurrent ? 14 : 8,
+                            offset: const Offset(0, 4),
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-              // Level Grid
-              Expanded(
-                child: GridView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 4,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    childAspectRatio: 0.85,
-                  ),
-                  itemCount: totalLevelsCount,
-                  itemBuilder: (context, index) {
-                    final levelNum = index + 1;
-                    final isUnlocked = levelNum <= unlockedLvl;
-                    final isCurrent = levelNum == unlockedLvl;
-                    final tierName = LevelConfig.getDifficultyTierName(levelNum);
-
-                    return InkWell(
-                      onTap: isUnlocked
-                          ? () {
-                              SoundService().playClick();
-                              onSelectLevel(levelNum);
-                            }
-                          : null,
-                      borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: isCurrent
-                              ? theme.acc.withOpacity(0.2)
-                              : (isUnlocked ? theme.card : theme.mut.withOpacity(0.5)),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: isCurrent
-                                ? theme.acc
-                                : (isUnlocked ? theme.line : theme.line.withOpacity(0.3)),
-                            width: isCurrent ? 2.5 : 1.0,
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (!isUnlocked)
-                              Icon(Icons.lock_rounded, size: 22, color: theme.dim)
-                            else
-                              Text(
-                                '$levelNum',
-                                style: TextStyle(
-                                  color: isCurrent ? theme.acc : theme.fg,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (!isUnlocked) ...[
+                            Icon(
+                              Icons.lock_rounded,
+                              color: palette.textSecondary.withValues(alpha: 0.65),
+                              size: 24,
+                            ),
                             const SizedBox(height: 4),
                             Text(
-                              tierName,
+                              '$lvl',
                               style: TextStyle(
-                                color: isUnlocked ? theme.dim : theme.dim.withOpacity(0.4),
+                                color: palette.textSecondary.withValues(alpha: 0.65),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ] else ...[
+                            Text(
+                              '$lvl',
+                              style: TextStyle(
+                                color: isCurrent ? Colors.white : palette.textPrimary,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              shapeLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: isCurrent
+                                    ? Colors.white.withValues(alpha: 0.85)
+                                    : palette.textSecondary,
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            if (isUnlocked && levelNum < unlockedLvl) ...[
-                              const SizedBox(height: 4),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: List.generate(3, (sIdx) {
-                                  return Icon(
+                            const SizedBox(height: 5),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: List.generate(3, (starIdx) {
+                                final filled = starIdx < earnedStars;
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                                  child: Icon(
                                     Icons.star_rounded,
-                                    size: 10,
-                                    color: theme.acc2,
-                                  );
-                                }),
-                              ),
-                            ],
+                                    size: 15,
+                                    color: filled
+                                        ? AppColors.yellowArrow
+                                        : (isCurrent
+                                            ? Colors.white.withValues(alpha: 0.35)
+                                            : palette.textSecondary.withValues(alpha: 0.3)),
+                                  ),
+                                );
+                              }),
+                            ),
                           ],
-                        ),
+                        ],
                       ),
-                    );
-                  },
-                ),
-              ),
-              const BannerAdWidget(),
-            ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDiffTab(LevelDifficulty diff, String label, AppPalette palette) {
+    final isSelected = _selectedDifficulty == diff;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          SoundService().playClick();
+          setState(() => _selectedDifficulty = diff);
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: isSelected ? AppColors.primaryPurple : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: isSelected ? Colors.white : palette.textSecondary,
+              fontWeight: FontWeight.w700,
+              fontSize: 13.5,
+            ),
           ),
         ),
       ),

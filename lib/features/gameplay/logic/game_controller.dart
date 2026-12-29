@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import '../models/arrow.dart';
-import '../models/game_mode.dart';
+import '../models/board_shapes.dart';
+import '../models/level_data.dart';
 import '../models/particle.dart';
 import '../models/point_2d.dart';
 import '../solver/level_generator.dart';
@@ -19,46 +20,25 @@ class UndoSnapshot {
 }
 
 class GameController {
-  int width = 5;
-  int height = 6;
+  int width = 18;
+  int height = 20;
   List<bool> mask = [];
   List<int> own = [];
   List<Arrow> arrows = [];
-  int hearts = 3;
-  int hints = 3;
-  int undos = 3;
   List<UndoSnapshot> undoStack = [];
   bool isOver = false;
+  int? selectedArrowId;
   int? hintArrowId;
-  double? hintUntilTime;
   List<Particle> particles = [];
   SolveResult? currentSolveResult;
   String difficultyTier = 'Easy';
+  LevelData? currentLevelData;
+  BoardShape currentShape = BoardShape.allShapes.first;
 
-  int combo = 0;
-  double lastOkTime = 0;
-  int taps = 0;
   int movesUsed = 0;
-  int maxAllowedMoves = 0;
-  int countdownTimeSeconds = 60;
-
-  String mode = 'classic';
+  int? maxAllowedMoves;
+  int hintsUsed = 0;
   int curLevel = 1;
-  GameModeConfig modeConfig = GameModeConfig.modes[GameModeType.classic]!;
-
-  static int getTodayKey() {
-    final now = DateTime.now();
-    return now.year * 10000 + now.month * 100 + now.day;
-  }
-
-  static int getYesterdayKey() {
-    final prev = DateTime.now().subtract(const Duration(days: 1));
-    return prev.year * 10000 + prev.month * 100 + prev.day;
-  }
-
-  static int getDailyLevel() {
-    return 8 + (getTodayKey() % 10);
-  }
 
   List<Point2D> rayCells(Point2D p, Point2D d) {
     final List<Point2D> r = [];
@@ -77,11 +57,8 @@ class GameController {
     return exitCells.every((cell) => own[cell.y * width + cell.x] < 0);
   }
 
-  void generateBoard(int level, int seed, {String modeId = 'classic'}) {
+  void generateBoard(int level, int seed) {
     curLevel = level;
-    mode = modeId;
-    modeConfig = GameModeConfig.getByModeId(modeId);
-
     final generated = LevelGenerator.generate(level: level, seed: seed);
 
     width = generated.width;
@@ -91,27 +68,38 @@ class GameController {
     arrows = generated.arrows;
     currentSolveResult = generated.solveResult;
     difficultyTier = generated.difficultyTier;
+    currentLevelData = generated.levelData;
+    currentShape = generated.shape;
 
-    hearts = modeConfig.initialHearts;
-    hints = 3;
-    undos = 3;
     undoStack.clear();
     isOver = false;
+    selectedArrowId = null;
     hintArrowId = null;
-    hintUntilTime = null;
     particles.clear();
-    combo = 0;
-    taps = 0;
     movesUsed = 0;
-    maxAllowedMoves = arrows.length + modeConfig.extraMoveAllowance;
-    countdownTimeSeconds = modeConfig.timeLimitSeconds > 0 ? modeConfig.timeLimitSeconds : 60;
+    hintsUsed = 0;
+    maxAllowedMoves = generated.levelData.maxMoves;
   }
 
   int get remainingArrows => arrows.where((a) => a.alive).length;
 
+  int calculateEarnedStars() {
+    final thresholds = currentLevelData?.starThresholds;
+    if (thresholds == null) return 3;
+    return thresholds.calculateStars(movesUsed);
+  }
+
+  int calculateScore() {
+    final stars = calculateEarnedStars();
+    final remainingBonus = (maxAllowedMoves != null)
+        ? math.max(0, (maxAllowedMoves! - movesUsed) * 20)
+        : math.max(0, (arrows.length * 2 - movesUsed) * 10);
+    return stars * 50 + remainingBonus;
+  }
+
   int pickAt(double wx, double wy) {
     int best = -1;
-    double bd = 0.8;
+    double bd = 0.85;
     final int cx = wx.floor();
     final int cy = wy.floor();
 
@@ -143,31 +131,32 @@ class GameController {
     for (int i = 0; i < count; i++) {
       final a = rng.nextDouble() * 6.283185307179586;
       final s = isWinConfetti
-          ? 2.0 + rng.nextDouble() * 6.0
-          : 1.0 + rng.nextDouble() * 3.0;
+          ? 2.0 + rng.nextDouble() * 5.0
+          : 1.0 + rng.nextDouble() * 2.5;
       particles.add(Particle(
         x: x,
         y: y,
         vx: math.cos(a) * s,
-        vy: math.sin(a) * s - (isWinConfetti ? 5.0 : 0.0),
+        vy: math.sin(a) * s - (isWinConfetti ? 4.0 : 0.0),
         life: 1.0,
-        gravity: isWinConfetti ? 10.0 : 0.0,
-        rate: isWinConfetti
-            ? 0.12 + rng.nextDouble() * 0.12
-            : 1.6,
-        size: isWinConfetti ? 0.5 : 1.6,
-        colorIndex: rng.nextInt(6),
+        gravity: isWinConfetti ? 9.0 : 0.0,
+        rate: isWinConfetti ? 0.14 + rng.nextDouble() * 0.12 : 1.8,
+        size: isWinConfetti ? 0.5 : 1.4,
+        colorIndex: rng.nextInt(4),
       ));
     }
   }
 
   void updateParticles(double dt) {
-    for (final p in particles) {
+    for (int i = particles.length - 1; i >= 0; i--) {
+      final p = particles[i];
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.vy += p.gravity * dt;
       p.life -= dt * p.rate;
+      if (p.life <= 0) {
+        particles.removeAt(i);
+      }
     }
-    particles.removeWhere((p) => p.life <= 0);
   }
 }

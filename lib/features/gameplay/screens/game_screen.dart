@@ -1,27 +1,26 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../../../core/constants/app_constants.dart';
-import '../../../models/game_theme.dart';
+import '../../../core/localization/app_strings.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../services/ads_service.dart';
 import '../../../services/game_storage.dart';
+import '../../../services/notification_service.dart';
 import '../../../services/sound_service.dart';
-import '../../../ui/dialogs/game_over_dialog.dart';
-import '../../economy/services/economy_service.dart';
+import '../../../ui/dialogs/game_over_screen.dart';
+import '../../../ui/dialogs/level_complete_screen.dart';
 import '../../../ui/dialogs/pause_dialog.dart';
-import '../../../ui/dialogs/settings_dialog.dart';
 import '../logic/game_controller.dart';
-import '../models/game_mode.dart';
 import '../models/point_2d.dart';
 import '../widgets/game_canvas.dart';
 
 class GameScreen extends StatefulWidget {
-  final String mode;
+  final int initialLevel;
   final VoidCallback onGoHome;
 
   const GameScreen({
     super.key,
-    required this.mode,
+    required this.initialLevel,
     required this.onGoHome,
   });
 
@@ -33,157 +32,155 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   late GameController game;
   final storage = GameStorage();
   final GlobalKey<GameCanvasState> _canvasKey = GlobalKey<GameCanvasState>();
-
-  Timer? _gameTimer;
+  Timer? _playTimer;
   int _elapsedSeconds = 0;
-  String _tipText = '';
-  Timer? _tipTimer;
-  String _comboText = '';
-  Timer? _comboTimer;
-  bool _isShaking = false;
   bool _isPaused = false;
+  bool _isShaking = false;
+  String _feedbackBanner = '';
+  Timer? _feedbackTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     game = GameController();
-    _startNewLevel(widget.mode);
+    _loadLevel(widget.initialLevel);
 
-    _gameTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+    _playTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!game.isOver && !_isPaused && mounted) {
-        setState(() {
-          _elapsedSeconds++;
-          if (game.modeConfig.isCountdownTimer) {
-            game.countdownTimeSeconds--;
-            if (game.countdownTimeSeconds <= 0) {
-              _onLose();
-            }
-          }
-        });
+        _elapsedSeconds++;
       }
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && !game.isOver && !_isPaused) {
-      _pauseGame();
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _persistActiveSession();
+    } else if (state == AppLifecycleState.paused) {
+      _persistActiveSession();
+      if (!game.isOver && !_isPaused) {
+        _openPauseDialog();
+      }
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _gameTimer?.cancel();
-    _tipTimer?.cancel();
-    _comboTimer?.cancel();
+    _playTimer?.cancel();
+    _feedbackTimer?.cancel();
+    if (!game.isOver) {
+      _persistActiveSession();
+    }
     super.dispose();
   }
 
-  void _pauseGame() {
-    setState(() {
-      _isPaused = true;
-    });
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => PauseDialog(
-        onResume: () {
-          setState(() {
-            _isPaused = false;
-          });
-        },
-        onRestart: () {
-          setState(() {
-            _isPaused = false;
-          });
-          _startNewLevel(game.mode);
-        },
-        onMenu: widget.onGoHome,
-      ),
+  void _persistActiveSession() {
+    if (game.isOver) return;
+    final clearedIds = game.arrows
+        .where((a) => !a.alive)
+        .map((a) => a.id)
+        .toList();
+    storage.data.activeSession = ActiveGameSession(
+      level: game.curLevel,
+      movesUsed: game.movesUsed,
+      elapsedSeconds: _elapsedSeconds,
+      clearedArrowIds: clearedIds,
     );
+    storage.save();
   }
 
-  void _startNewLevel(String modeId) {
-    game.mode = modeId;
-    final lvl = modeId == 'daily' ? GameController.getDailyLevel() : storage.data.level;
-    final seed = modeId == 'daily' ? GameController.getTodayKey() : lvl * 7919 + 12345;
+  void _clearActiveSession() {
+    storage.data.activeSession = null;
+    storage.save();
+  }
 
-    game.generateBoard(lvl, seed, modeId: modeId);
+  void _loadLevel(int level, {bool restoreSaved = true}) {
+    final seed = level * 7919 + 12345;
+    game.generateBoard(level, seed);
     _elapsedSeconds = 0;
-    _tipText = '';
     _isPaused = false;
+    _feedbackBanner = '';
 
-    if (modeId == 'level' || modeId == 'classic') {
-      if (AppConstants.tutorialTips.containsKey(lvl) && storage.data.tips[lvl.toString()] == null) {
-        _showTip(AppConstants.tutorialTips[lvl]!, durationMs: lvl == 1 ? 0 : 6000);
+    final saved = storage.data.activeSession;
+    if (restoreSaved && saved != null && saved.level == level) {
+      game.movesUsed = saved.movesUsed;
+      _elapsedSeconds = saved.elapsedSeconds;
+      final clearedSet = saved.clearedArrowIds.toSet();
+      for (final a in game.arrows) {
+        if (clearedSet.contains(a.id)) {
+          a.alive = false;
+          a.done = true;
+          for (final pt in a.pts) {
+            game.own[pt.y * game.width + pt.x] = -1;
+          }
+        }
       }
     }
     setState(() {});
   }
 
-  void _showTip(String msg, {int durationMs = 3000}) {
-    _tipTimer?.cancel();
-    setState(() {
-      _tipText = msg;
-    });
-    if (durationMs > 0) {
-      _tipTimer = Timer(Duration(milliseconds: durationMs), () {
-        if (mounted) {
-          setState(() {
-            _tipText = '';
-          });
-        }
-      });
-    }
-  }
-
-  void _showCombo(int comboCount) {
-    if (comboCount < 2) return;
-    _comboTimer?.cancel();
-    setState(() {
-      _comboText = 'Combo x$comboCount!';
-    });
-    _comboTimer = Timer(const Duration(milliseconds: 900), () {
-      if (mounted) {
-        setState(() {
-          _comboText = '';
-        });
-      }
+  void _showFeedback(String msg) {
+    _feedbackTimer?.cancel();
+    setState(() => _feedbackBanner = msg);
+    _feedbackTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _feedbackBanner = '');
     });
   }
 
   void _triggerShake() {
-    setState(() {
-      _isShaking = true;
+    setState(() => _isShaking = true);
+    Future.delayed(const Duration(milliseconds: 260), () {
+      if (mounted) setState(() => _isShaking = false);
     });
-    Future.delayed(const Duration(milliseconds: 300), () {
-      if (mounted) {
-        setState(() {
-          _isShaking = false;
-        });
-      }
-    });
+  }
+
+  void _openPauseDialog() {
+    if (_isPaused || game.isOver) return;
+    SoundService().playClick();
+    setState(() => _isPaused = true);
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black.withValues(alpha: 0.65),
+      builder: (_) => PauseDialog(
+        onResume: () {
+          if (mounted) setState(() => _isPaused = false);
+        },
+        onHome: () {
+          storage.save();
+          widget.onGoHome();
+        },
+      ),
+    );
   }
 
   void _handleTapArrow(int arrowId) {
     if (game.isOver || _isPaused) return;
     final a = game.arrows[arrowId];
+    if (!a.alive) return;
+
     final now = DateTime.now().millisecondsSinceEpoch / 1000.0;
+    setState(() {
+      game.selectedArrowId = arrowId;
+    });
+    SoundService().playSelect();
 
     game.movesUsed++;
+    storage.data.totalMoves++;
 
     if (game.isArrowClear(a)) {
       a.alive = false;
       a.animStartTime = now;
       game.undoStack.add(UndoSnapshot(arrowId: arrowId, pts: a.pts, d: a.d));
-      game.taps++;
-
       for (final t in a.pts) {
         game.own[t.y * game.width + t.x] = -1;
       }
 
+      // Build smooth snake exit ray points
       final h = a.pts.last;
       final rayCells = game.width + game.height;
       a.extPts = List<Point2D>.from(a.pts);
@@ -191,180 +188,135 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         a.extPts.add(Point2D(h.x + a.d.x * i, h.y + a.d.y * i));
       }
 
-      // Combo & Sound
-      if (now - game.lastOkTime < 1.6) {
-        game.combo++;
-      } else {
-        game.combo = 1;
-      }
-      game.lastOkTime = now;
-      _showCombo(game.combo);
+      if (game.hintArrowId == arrowId) game.hintArrowId = null;
+      game.selectedArrowId = null;
 
-      SoundService().playOk(game.combo);
-      game.spawnParticles(h.x + a.d.x * 2 + 0.5, h.y + a.d.y * 2 + 0.5, 8, false);
-
-      if (game.hintArrowId == arrowId) {
-        game.hintArrowId = null;
-      }
-
-      if (game.curLevel == 1 && (game.mode == 'level' || game.mode == 'classic')) {
-        if (game.taps == 1) _showTip('Nice! Keep going');
-        if (game.taps == 3) {
-          _showTip('');
-          storage.data.tips['1'] = 1;
-          storage.save();
-        }
-      }
-
+      SoundService().playValidMove();
+      game.spawnParticles(h.x + 0.5, h.y + 0.5, 8, false);
       setState(() {});
 
       if (game.remainingArrows == 0) {
-        _onWin();
+        _onLevelComplete();
+      } else if (game.maxAllowedMoves != null && game.movesUsed >= game.maxAllowedMoves!) {
+        _onGameOver();
+      } else {
+        _persistActiveSession();
       }
     } else {
-      a.flashUntilTime = now + 0.5;
-      game.combo = 0;
-      SoundService().playBad();
+      a.flashUntilTime = now + 0.45;
+      SoundService().playInvalidMove();
       _triggerShake();
-
-      if (game.modeConfig.type != GameModeType.zen) {
-        game.hearts--;
-      }
+      final s = AppStrings(storage.data.language);
+      _showFeedback(s.invalidMove);
 
       setState(() {});
 
-      if (game.hearts <= 0) {
-        _onLose();
-        return;
-      }
-
-      if (game.modeConfig.hasMoveLimit && game.movesUsed >= game.maxAllowedMoves) {
-        _onLose();
+      if (game.maxAllowedMoves != null && game.movesUsed >= game.maxAllowedMoves!) {
+        _onGameOver();
       }
     }
   }
 
-  void _onWin() {
+  void _onLevelComplete() {
     game.isOver = true;
+    _clearActiveSession();
     SoundService().playWin();
-    game.spawnParticles(game.width / 2.0, game.height / 2.0, 35, true);
+    game.spawnParticles(game.width / 2.0, game.height / 2.0, 26, true);
 
-    EconomyService().recordLevelVictory(
-      level: game.curLevel,
-      heartsLeft: game.hearts,
-      usedHints: game.hintArrowId != null,
-    );
-
-    final beforeStars = storage.data.stars;
-    String note = '';
-
-    if (game.mode == 'daily') {
-      final todayKey = GameController.getTodayKey();
-      final yesterdayKey = GameController.getYesterdayKey();
-      final currentDay = storage.data.daily['day'] as int? ?? 0;
-      final currentStreak = storage.data.daily['streak'] as int? ?? 0;
-
-      if (currentDay != todayKey) {
-        final newStreak = (currentDay == yesterdayKey) ? currentStreak + 1 : 1;
-        storage.data.daily['streak'] = newStreak;
-        storage.data.daily['day'] = todayKey;
-        final topStreak = storage.data.daily['top'] as int? ?? 0;
-        storage.data.daily['top'] = math.max(topStreak, newStreak);
-        storage.data.stars += game.hearts + 2;
-        note = 'Streak: $newStreak day${newStreak > 1 ? "s" : ""} (+2 bonus stars)';
-      } else {
-        note = 'Come back tomorrow for a new puzzle!';
-      }
-    } else {
-      if (game.curLevel == storage.data.level) {
-        storage.data.level++;
-        storage.data.best = math.max(storage.data.best, game.curLevel);
-      }
-      storage.data.stars += game.modeConfig.type == GameModeType.zen ? 1 : game.hearts;
+    final starsEarned = game.calculateEarnedStars();
+    final prevStars = storage.data.levelStars[game.curLevel] ?? 0;
+    if (starsEarned > prevStars) {
+      storage.data.levelStars[game.curLevel] = starsEarned;
     }
 
-    final newlyUnlocked = GameTheme.themes
-        .where((t) => t.needStars > beforeStars && t.needStars <= storage.data.stars)
-        .toList();
-
-    if (newlyUnlocked.isNotEmpty) {
-      final themeNames = newlyUnlocked.map((t) => t.name).join(', ');
-      note = note.isEmpty ? 'Unlocked: $themeNames' : '$note\nUnlocked: $themeNames';
+    final prevBest = storage.data.bestMovesByLevel[game.curLevel];
+    if (prevBest == null || game.movesUsed < prevBest) {
+      storage.data.bestMovesByLevel[game.curLevel] = game.movesUsed;
     }
 
+    storage.data.totalPlayTimeSeconds += _elapsedSeconds;
+
+    final nextLevel = game.curLevel + 1;
+    bool unlockedNewLevel = false;
+    if (nextLevel > storage.data.unlockedLevel) {
+      storage.data.unlockedLevel = nextLevel;
+      unlockedNewLevel = true;
+    }
     storage.save();
 
-    Future.delayed(const Duration(milliseconds: 700), () {
-      if (mounted) {
-        AdsService().showInterstitialAd(
-          level: game.curLevel,
-          context: context,
-          onDismissed: () {
-            if (mounted) {
-              showDialog(
-                context: context,
-                barrierDismissible: false,
-                builder: (_) => GameOverDialog(
-                  isWin: true,
-                  heartsLeft: game.hearts,
-                  formattedTime: _formatTime(_elapsedSeconds),
-                  note: note,
-                  onPrimaryAction: () {
-                    if (game.modeConfig.type == GameModeType.endless) {
-                      _startNewLevel('endless');
-                    } else {
-                      _startNewLevel(game.mode);
-                    }
-                  },
-                  onMenuAction: widget.onGoHome,
-                ),
-              );
-            }
-          },
-        );
-      }
+    if (unlockedNewLevel) {
+      final s = AppStrings(storage.data.language);
+      NotificationService().notifyLevelUnlocked(
+        level: nextLevel,
+        title: s.levelUnlockedNotifTitle(nextLevel),
+        body: s.levelUnlockedNotifBody,
+      );
+    }
+
+    Future.delayed(const Duration(milliseconds: 550), () {
+      if (!mounted) return;
+      AdsService().showInterstitialAd(
+        level: game.curLevel,
+        onDismissed: () {
+          if (!mounted) return;
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => LevelCompleteScreen(
+                level: game.curLevel,
+                starsEarned: starsEarned,
+                movesUsed: game.movesUsed,
+                onNextLevel: () {
+                  Navigator.of(context).pop();
+                  _loadLevel(game.curLevel + 1);
+                },
+                onReplay: () {
+                  Navigator.of(context).pop();
+                  _loadLevel(game.curLevel);
+                },
+                onHome: () {
+                  Navigator.of(context).pop();
+                  widget.onGoHome();
+                },
+              ),
+            ),
+          );
+        },
+      );
     });
   }
 
-  void _onLose() {
+  void _onGameOver() {
     game.isOver = true;
-    SoundService().playLose();
-    Future.delayed(const Duration(milliseconds: 600), () {
-      if (mounted) {
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => GameOverDialog(
-            isWin: false,
-            heartsLeft: 0,
-            formattedTime: _formatTime(_elapsedSeconds),
-            note: '',
-            onPrimaryAction: () => _startNewLevel(game.mode),
-            onMenuAction: widget.onGoHome,
+    _clearActiveSession();
+    SoundService().playGameOver();
+    storage.data.totalPlayTimeSeconds += _elapsedSeconds;
+    storage.save();
+
+    final score = game.calculateScore();
+    Future.delayed(const Duration(milliseconds: 450), () {
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => GameOverScreen(
+            score: score,
+            onTryAgain: () {
+              Navigator.of(context).pop();
+              _loadLevel(game.curLevel);
+            },
+            onHome: () {
+              Navigator.of(context).pop();
+              widget.onGoHome();
+            },
           ),
-        );
-      }
+        ),
+      );
     });
   }
 
   void _undo() {
-    if (game.isOver || game.undoStack.isEmpty) return;
-    if (game.undos <= 0 && game.modeConfig.type != GameModeType.zen) {
-      AdsService().showRewardedAd(
-        context: context,
-        onCompleted: (granted) {
-          if (granted && mounted) {
-            setState(() {
-              game.undos += 2;
-            });
-          }
-        },
-      );
-      return;
-    }
+    if (game.isOver || _isPaused || game.undoStack.isEmpty) return;
     final snap = game.undoStack.removeLast();
     final a = game.arrows[snap.arrowId];
-
     if (a.pts.any((t) => game.own[t.y * game.width + t.x] >= 0)) {
       game.undoStack.add(snap);
       return;
@@ -373,343 +325,302 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     a.alive = true;
     a.animStartTime = null;
     a.done = false;
-
     for (final t in a.pts) {
       game.own[t.y * game.width + t.x] = snap.arrowId;
     }
 
-    if (game.modeConfig.type != GameModeType.zen) {
-      game.undos--;
-    }
     SoundService().playUndo();
+    _persistActiveSession();
     setState(() {});
   }
 
-  void _useHint() {
-    if (game.isOver) return;
-    if (game.hints <= 0 && game.modeConfig.type != GameModeType.zen) {
-      AdsService().showRewardedAd(
+  Future<void> _useHint() async {
+    if (game.isOver || _isPaused) return;
+    final s = AppStrings(storage.data.language);
+    final palette = AppPalette.of(storage.data.darkMode);
+
+    if (storage.data.hints <= 0) {
+      final watchAd = await showDialog<bool>(
         context: context,
-        onCompleted: (granted) {
-          if (granted && mounted) {
-            setState(() {
-              game.hints += 2;
-            });
-          }
-        },
+        builder: (ctx) => AlertDialog(
+          backgroundColor: palette.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: Text(
+            s.outOfHintsTitle,
+            style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.w800),
+          ),
+          content: Text(
+            s.outOfHintsMessage,
+            style: TextStyle(color: palette.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(s.cancel, style: TextStyle(color: palette.textSecondary)),
+            ),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              icon: const Icon(Icons.ondemand_video_rounded, size: 18),
+              label: Text(s.watchAd, style: const TextStyle(fontWeight: FontWeight.w700)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryPurple,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ],
+        ),
       );
+
+      if (watchAd == true) {
+        await AdsService().showRewardedAd(onCompleted: (granted) {
+          if (!mounted) return;
+          if (granted) {
+            setState(() => storage.data.hints += 2);
+            storage.save();
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(s.hintsAdded)),
+            );
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(s.adNotCompleted)),
+            );
+          }
+        });
+      }
       return;
     }
+
     final hintId = game.getSolverHintArrowId();
     if (hintId != null) {
-      game.hintArrowId = hintId;
-      if (game.modeConfig.type != GameModeType.zen) {
-        game.hints--;
-      }
+      setState(() {
+        game.hintArrowId = hintId;
+        storage.data.hints--;
+        game.hintsUsed++;
+      });
+      storage.save();
       SoundService().playHint();
-      setState(() {});
     }
   }
 
-  String _formatTime(int totalSecs) {
-    final m = totalSecs ~/ 60;
-    final s = totalSecs % 60;
-    return '$m:${s.toString().padLeft(2, "0")}';
+  Future<void> _confirmReset() async {
+    if (game.isOver || _isPaused) return;
+    SoundService().playClick();
+    final s = AppStrings(storage.data.language);
+    final palette = AppPalette.of(storage.data.darkMode);
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: palette.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Text(
+          s.resetTitle,
+          style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          s.resetMessage,
+          style: TextStyle(color: palette.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(s.cancel, style: TextStyle(color: palette.textSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primaryPurple,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: Text(s.reset, style: const TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true && mounted) {
+      _clearActiveSession();
+      _loadLevel(game.curLevel, restoreSaved: false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = GameTheme.getById(storage.data.theme);
-    final totalArrows = game.arrows.length;
-    final remArrows = game.remainingArrows;
-    final progress = totalArrows > 0 ? (1.0 - remArrows / totalArrows) : 0.0;
+    final data = storage.data;
+    final palette = AppPalette.of(data.darkMode);
+    final s = AppStrings(data.language);
+    final shapeName = s.isHindi ? game.currentShape.hindiName : game.currentShape.name;
 
-    Widget bodyWidget = Container(
-      color: theme.bg1,
-      child: SafeArea(
-        child: Column(
-          children: [
-            // Top Bar
+    Widget screen = PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _openPauseDialog();
+      },
+      child: Scaffold(
+        backgroundColor: palette.scaffoldBg,
+        appBar: AppBar(
+          backgroundColor: AppColors.primaryPurple,
+          foregroundColor: Colors.white,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: _openPauseDialog,
+          ),
+          title: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                s.levelLabel(game.curLevel),
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19),
+              ),
+              Text(
+                '$shapeName · ${game.difficultyTier}',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.85),
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.center_focus_strong_rounded, size: 22),
+              tooltip: 'Fit Board',
+              onPressed: () {
+                SoundService().playClick();
+                _canvasKey.currentState?.fitToScreen();
+              },
+            ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.only(right: 14),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  IconButton(
-                    onPressed: widget.onGoHome,
-                    icon: Icon(Icons.arrow_back_ios_new_rounded, color: theme.fg),
-                    style: IconButton.styleFrom(
-                      backgroundColor: theme.card,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: theme.line),
-                      ),
-                    ),
-                  ),
+                  const Icon(Icons.star_rounded, color: AppColors.yellowArrow, size: 21),
+                  const SizedBox(width: 4),
                   Text(
-                    game.modeConfig.name,
-                    style: TextStyle(
-                      color: theme.fg,
-                      fontSize: 20,
+                    '${data.totalStars}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15.5,
                       fontWeight: FontWeight.w800,
                     ),
-                  ),
-                  Row(
-                    children: [
-                      IconButton(
-                        onPressed: _pauseGame,
-                        icon: Icon(Icons.pause_rounded, color: theme.fg),
-                        style: IconButton.styleFrom(
-                          backgroundColor: theme.card,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            side: BorderSide(color: theme.line),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      IconButton(
-                        onPressed: () {
-                          SoundService().playClick();
-                          showDialog(
-                            context: context,
-                            builder: (_) => SettingsDialog(
-                              onThemeChanged: () => setState(() {}),
-                            ),
-                          );
-                        },
-                        icon: Icon(Icons.tune_rounded, color: theme.fg),
-                        style: IconButton.styleFrom(
-                          backgroundColor: theme.card,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            side: BorderSide(color: theme.line),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            // Stats Row
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _buildPill(Icons.near_me_outlined, '$remArrows', theme),
-                  // Hearts Row
-                  if (game.modeConfig.type == GameModeType.zen)
-                    _buildPill(Icons.spa_rounded, 'Zen', theme)
-                  else
-                    Row(
-                      children: List.generate(math.min(3, game.hearts), (index) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 2.0),
-                          child: Icon(
-                            Icons.favorite_rounded,
-                            color: theme.badColor,
-                            size: 22,
-                          ),
-                        );
-                      }),
-                    ),
-                  // Timer / Moves Pill
-                  if (game.modeConfig.isCountdownTimer)
-                    _buildPill(
-                      Icons.timer_rounded,
-                      _formatTime(game.countdownTimeSeconds),
-                      theme,
-                      isWarning: game.countdownTimeSeconds <= 10,
-                    )
-                  else if (game.modeConfig.hasMoveLimit)
-                    _buildPill(
-                      Icons.touch_app_rounded,
-                      '${game.movesUsed}/${game.maxAllowedMoves}',
-                      theme,
-                    )
-                  else if (game.modeConfig.hasTimer)
-                    _buildPill(Icons.timer_outlined, _formatTime(_elapsedSeconds), theme)
-                  else
-                    _buildPill(Icons.all_inclusive_rounded, 'Infinite', theme),
-
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: theme.acc,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      game.difficultyTier,
-                      style: TextStyle(
-                        color: theme.onAcc,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 6),
-            // Progress Bar
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Container(
-                height: 6,
-                decoration: BoxDecoration(
-                  color: theme.mut,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: FractionallySizedBox(
-                  widthFactor: progress.clamp(0.0, 1.0),
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(colors: [theme.acc, theme.acc2]),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            // Game Canvas Wrap
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: theme.card,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: theme.line, width: 1.5),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.25),
-                        blurRadius: 20,
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(22),
-                    child: Stack(
-                      children: [
-                        GameCanvas(
-                          key: _canvasKey,
-                          game: game,
-                          theme: theme,
-                          showGrid: storage.data.grid,
-                          onTapArrow: _handleTapArrow,
-                          onFitBoard: () => _canvasKey.currentState?.fitToScreen(Size.zero),
-                        ),
-                        // Tip Overlay
-                        if (_tipText.isNotEmpty)
-                          Positioned(
-                            top: 12,
-                            left: 16,
-                            right: 16,
-                            child: Align(
-                              alignment: Alignment.topCenter,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: theme.acc,
-                                  borderRadius: BorderRadius.circular(14),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Colors.black26,
-                                      blurRadius: 10,
-                                      offset: Offset(0, 4),
-                                    ),
-                                  ],
-                                ),
-                                child: Text(
-                                  _tipText,
-                                  style: TextStyle(
-                                    color: theme.onAcc,
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                ),
-                              ),
-                            ),
-                          ),
-                        // Combo Popup
-                        if (_comboText.isNotEmpty)
-                          Center(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                              decoration: BoxDecoration(
-                                color: theme.acc,
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                _comboText,
-                                style: TextStyle(
-                                  color: theme.onAcc,
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            // Bottom Action Bar
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  _buildRoundButton(
-                    icon: Icons.undo_rounded,
-                    badgeText: game.modeConfig.type == GameModeType.zen ? '∞' : '${game.undos}',
-                    label: 'Undo',
-                    enabled: game.undoStack.isNotEmpty && (game.undos > 0 || game.modeConfig.type == GameModeType.zen),
-                    onTap: _undo,
-                    theme: theme,
-                  ),
-                  _buildRoundButton(
-                    icon: Icons.lightbulb_outline_rounded,
-                    badgeText: game.modeConfig.type == GameModeType.zen ? '∞' : '${game.hints}',
-                    label: 'Hint',
-                    enabled: game.hints > 0 || game.modeConfig.type == GameModeType.zen,
-                    onTap: _useHint,
-                    theme: theme,
-                  ),
-                  _buildRoundButton(
-                    icon: Icons.grid_on_rounded,
-                    badgeText: null,
-                    label: 'Grid',
-                    isActive: storage.data.grid,
-                    onTap: () {
-                      setState(() {
-                        storage.data.grid = !storage.data.grid;
-                        storage.save();
-                      });
-                    },
-                    theme: theme,
-                  ),
-                  _buildRoundButton(
-                    icon: Icons.center_focus_strong_rounded,
-                    badgeText: null,
-                    label: 'Center',
-                    onTap: () {
-                      SoundService().playClick();
-                      _canvasKey.currentState?.fitToScreen(MediaQuery.of(context).size);
-                    },
-                    theme: theme,
                   ),
                 ],
               ),
             ),
           ],
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              // Clean Status Pills
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    _buildStatusChip(
+                      palette: palette,
+                      icon: Icons.near_me_rounded,
+                      text: s.arrowsLeft(game.remainingArrows),
+                    ),
+                    _buildStatusChip(
+                      palette: palette,
+                      icon: Icons.touch_app_rounded,
+                      text: game.maxAllowedMoves != null
+                          ? s.movesLimit(game.movesUsed, game.maxAllowedMoves!)
+                          : s.movesCount(game.movesUsed),
+                      isWarning: game.maxAllowedMoves != null &&
+                          (game.maxAllowedMoves! - game.movesUsed) <= 3,
+                    ),
+                  ],
+                ),
+              ),
+              if (_feedbackBanner.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.error,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      _feedbackBanner,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(height: 6),
+              // Shape Labyrinth Board (Pinch-Zoom + Pan + Tap)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: palette.boardBg,
+                      borderRadius: BorderRadius.circular(24),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.deepNavy.withValues(alpha: 0.35),
+                          blurRadius: 24,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(24),
+                      child: GameCanvas(
+                        key: _canvasKey,
+                        game: game,
+                        palette: palette,
+                        onTapArrow: _handleTapArrow,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // Bottom Controls: Undo, Hint, Reset
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 10, 24, 20),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _buildBottomControl(
+                      palette: palette,
+                      icon: Icons.undo_rounded,
+                      label: s.undo,
+                      enabled: game.undoStack.isNotEmpty,
+                      onTap: _undo,
+                    ),
+                    _buildBottomControl(
+                      palette: palette,
+                      icon: Icons.lightbulb_rounded,
+                      label: s.hint,
+                      badge: '${data.hints}',
+                      enabled: true,
+                      onTap: _useHint,
+                    ),
+                    _buildBottomControl(
+                      palette: palette,
+                      icon: Icons.refresh_rounded,
+                      label: s.reset,
+                      enabled: true,
+                      onTap: _confirmReset,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -718,45 +629,45 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       return TweenAnimationBuilder<double>(
         key: UniqueKey(),
         tween: Tween(begin: 0.0, end: 1.0),
-        duration: const Duration(milliseconds: 250),
+        duration: const Duration(milliseconds: 240),
         builder: (context, val, child) {
-          final offset = math.sin(val * math.pi * 4) * 8.0;
-          return Transform.translate(
-            offset: Offset(offset, 0),
-            child: child,
-          );
+          final dx = math.sin(val * math.pi * 4) * 7.0;
+          return Transform.translate(offset: Offset(dx, 0), child: child);
         },
-        child: bodyWidget,
+        child: screen,
       );
     }
-
-    return bodyWidget;
+    return screen;
   }
 
-  Widget _buildPill(
-    IconData icon,
-    String text,
-    GameTheme theme, {
+  Widget _buildStatusChip({
+    required AppPalette palette,
+    required IconData icon,
+    required String text,
     bool isWarning = false,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
-        color: isWarning ? theme.badColor : theme.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isWarning ? theme.badColor : theme.line),
+        color: isWarning ? AppColors.error : palette.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: isWarning ? AppColors.error : palette.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16, color: isWarning ? Colors.white : theme.acc),
+          Icon(
+            icon,
+            size: 16,
+            color: isWarning ? Colors.white : AppColors.primaryPurple,
+          ),
           const SizedBox(width: 6),
           Text(
             text,
             style: TextStyle(
-              color: isWarning ? Colors.white : theme.fg,
-              fontWeight: FontWeight.bold,
+              color: isWarning ? Colors.white : palette.textPrimary,
               fontSize: 13,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ],
@@ -764,75 +675,84 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildRoundButton({
+  Widget _buildBottomControl({
+    required AppPalette palette,
     required IconData icon,
-    required String? badgeText,
     required String label,
-    bool enabled = true,
-    bool isActive = false,
+    String? badge,
+    required bool enabled,
     required VoidCallback onTap,
-    required GameTheme theme,
   }) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            InkWell(
-              onTap: enabled ? onTap : null,
-              borderRadius: BorderRadius.circular(28),
-              child: Opacity(
-                opacity: enabled ? 1.0 : 0.4,
-                child: Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isActive ? theme.acc : theme.card,
-                    border: Border.all(color: theme.line, width: 1.5),
-                  ),
-                  child: Icon(
-                    icon,
-                    size: 24,
-                    color: isActive ? theme.onAcc : theme.fg,
-                  ),
-                ),
-              ),
-            ),
-            if (badgeText != null)
-              Positioned(
-                top: -4,
-                right: -4,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: theme.acc,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: theme.bg1, width: 1.5),
-                  ),
-                  child: Text(
-                    badgeText,
-                    style: TextStyle(
-                      color: theme.onAcc,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+    return Opacity(
+      opacity: enabled ? 1.0 : 0.45,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: enabled ? onTap : null,
+                  borderRadius: BorderRadius.circular(30),
+                  child: Container(
+                    width: 58,
+                    height: 58,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: palette.surface,
+                      border: Border.all(color: palette.border),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: palette.isDark ? 0.25 : 0.07),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Icon(
+                      icon,
+                      color: AppColors.primaryPurple,
+                      size: 26,
                     ),
                   ),
                 ),
               ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          label,
-          style: TextStyle(
-            color: theme.fg.withOpacity(0.7),
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
+              if (badge != null)
+                Positioned(
+                  top: -4,
+                  right: -4,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryPurple,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: palette.scaffoldBg, width: 1.5),
+                    ),
+                    child: Text(
+                      badge,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
-        ),
-      ],
+          const SizedBox(height: 6),
+          Text(
+            label,
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
