@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../models/game_theme.dart';
-import 'game_storage.dart';
+import '../core/theme/app_theme.dart';
 
 class AdsService {
   static final AdsService _instance = AdsService._internal();
@@ -96,11 +95,9 @@ class _TestInterstitialDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = GameTheme.getById(GameStorage().data.theme);
-
     return Dialog.fullscreen(
       child: Container(
-        color: const Color(0xFF0B1026),
+        color: AppColors.deepNavy,
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -116,20 +113,20 @@ class _TestInterstitialDialog extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               decoration: BoxDecoration(
-                color: theme.acc,
+                color: AppColors.secondaryPurple,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Text(
                 'ADVERTISEMENT',
                 style: TextStyle(
-                  color: Colors.black,
+                  color: Colors.white,
                   fontWeight: FontWeight.bold,
                   fontSize: 12,
                 ),
               ),
             ),
             const SizedBox(height: 20),
-            Icon(Icons.ads_click_rounded, size: 70, color: theme.acc),
+            const Icon(Icons.ads_click_rounded, size: 70, color: AppColors.secondaryPurple),
             const SizedBox(height: 16),
             const Text(
               'Great Job Clearing Level!',
@@ -143,8 +140,8 @@ class _TestInterstitialDialog extends StatelessWidget {
             ElevatedButton(
               onPressed: onClose,
               style: ElevatedButton.styleFrom(
-                backgroundColor: theme.acc,
-                foregroundColor: theme.onAcc,
+                backgroundColor: AppColors.primaryPurple,
+                foregroundColor: Colors.white,
                 minimumSize: const Size.fromHeight(50),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
@@ -200,11 +197,9 @@ class _TestRewardedDialogState extends State<_TestRewardedDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = GameTheme.getById(GameStorage().data.theme);
-
     return Dialog.fullscreen(
       child: Container(
-        color: const Color(0xFF0B1026),
+        color: AppColors.deepNavy,
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -221,7 +216,7 @@ class _TestRewardedDialogState extends State<_TestRewardedDialog> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               decoration: BoxDecoration(
-                color: theme.acc2,
+                color: AppColors.yellowArrow,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Text(
@@ -234,7 +229,7 @@ class _TestRewardedDialogState extends State<_TestRewardedDialog> {
               ),
             ),
             const SizedBox(height: 24),
-            Icon(Icons.video_library_rounded, size: 70, color: theme.acc2),
+            const Icon(Icons.video_library_rounded, size: 70, color: AppColors.yellowArrow),
             const SizedBox(height: 16),
             Text(
               'Claiming Reward in $_secondsLeft...',
@@ -250,7 +245,7 @@ class _TestRewardedDialogState extends State<_TestRewardedDialog> {
               child: LinearProgressIndicator(
                 value: (2 - _secondsLeft) / 2.0,
                 backgroundColor: Colors.white24,
-                valueColor: AlwaysStoppedAnimation<Color>(theme.acc2),
+                valueColor: const AlwaysStoppedAnimation<Color>(AppColors.yellowArrow),
               ),
             ),
             const Spacer(),
