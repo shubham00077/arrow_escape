@@ -46,14 +46,15 @@ class AdsService {
   Future<void> init() async {
     if (_isInitialized || !isMobilePlatform) return;
     try {
-      await MobileAds.instance.initialize();
+      await MobileAds.instance.initialize().timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => InitializationStatus({}),
+      );
       _isInitialized = true;
       loadInterstitialAd();
       loadRewardedAd();
     } catch (e) {
-      if (kDebugMode) {
-        print('AdsService init error: $e');
-      }
+      debugPrint('AdsService init error: $e');
     }
   }
 
